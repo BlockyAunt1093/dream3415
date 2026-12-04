@@ -1544,9 +1544,24 @@ size();
 addEventListener('resize',()=>{size();if(FXH&&!FL)fxStart(S[i])});
 const fitRect=()=>fit.getBoundingClientRect();
 const toStage=(cx,cy,fr)=>[(cx-fr.left)/K,(cy-fr.top)/K];
-function pt(el,ax,ay,fr){fr=fr||fitRect();const r=el.getBoundingClientRect();return toStage(r.left+r.width*ax,r.top+r.height*ay,fr)}
-function rectOf(el,fr){fr=fr||fitRect();const r=el.getBoundingClientRect(),a=toStage(r.left,r.top,fr);return [a[0],a[1],r.width/K,r.height/K]}
-function svgPt(el,x,y,fr){fr=fr||fitRect();const m=el.getScreenCTM();if(!m)return [0,0];const svg=el.ownerSVGElement||el,p=svg.createSVGPoint();p.x=x;p.y=y;const q=p.matrixTransform(m);return toStage(q.x,q.y,fr)}
+/* 효과의 기준 위치: 화면에 실제로 그려지는 상자에서 잰다.
+   · 등장 애니메이션(.rv, 아래에서 1.2rem 올라옴)이 아직 남아 있으면 그만큼 빼서 '자리 잡은 뒤' 위치를 쓴다
+   · SVG 안의 좌표는 getScreenCTM 대신 실제 상자 + viewBox로 바꾼다 (창 모드의 원근 축소 0.84배를 getScreenCTM은 모른다) */
+function rvShift(el){const s=el.closest&&el.closest('section.s');if(!s)return [0,0];let x=0,y=0;
+ for(let e=el;e&&e!==s;e=e.parentElement){if(e.classList&&e.classList.contains('rv')){const t=getComputedStyle(e).transform;
+  if(t&&t!=='none'){const m=new DOMMatrixReadOnly(t);if(m.is2D&&!m.b&&!m.c){x+=m.e;y+=m.f}}}}
+ if(!x&&!y)return [0,0];const q=s.getBoundingClientRect().width/(s.offsetWidth||1920);return [x*q,y*q]}
+function boxOf(el){const r=el.getBoundingClientRect(),d=rvShift(el);return {left:r.left-d[0],top:r.top-d[1],width:r.width,height:r.height}}
+function pt(el,ax,ay,fr){fr=fr||fitRect();const r=boxOf(el);return toStage(r.left+r.width*ax,r.top+r.height*ay,fr)}
+function rectOf(el,fr){fr=fr||fitRect();const r=boxOf(el),a=toStage(r.left,r.top,fr);return [a[0],a[1],r.width/K,r.height/K]}
+function svgMap(svg,fr,live){fr=fr||fitRect();const R=live?svg.getBoundingClientRect():boxOf(svg),vb=svg.viewBox&&svg.viewBox.baseVal;
+ if(!vb||!vb.width||!vb.height){const kx=R.width/(svg.clientWidth||R.width||1),ky=R.height/(svg.clientHeight||R.height||1);return (x,y)=>toStage(R.left+x*kx,R.top+y*ky,fr)}
+ const pa=svg.preserveAspectRatio.baseVal,al=pa.align;let sx=R.width/vb.width,sy=R.height/vb.height,ox=R.left,oy=R.top;
+ if(al>1){const s=pa.meetOrSlice===2?Math.max(sx,sy):Math.min(sx,sy),k=al-2;ox+=(R.width-vb.width*s)*[0,.5,1][k%3];oy+=(R.height-vb.height*s)*[0,.5,1][(k/3)|0];sx=sy=s}
+ return (x,y)=>toStage(ox+(x-vb.x)*sx,oy+(y-vb.y)*sy,fr)}
+function svgPt(el,x,y,fr){const svg=el.ownerSVGElement||el;
+ if(el!==svg){const a=svg.getScreenCTM(),b=el.getScreenCTM();if(a&&b){const p=svg.createSVGPoint();p.x=x;p.y=y;const q=p.matrixTransform(a.inverse().multiply(b));x=q.x;y=q.y}}
+ return svgMap(svg,fr)(x,y)}
 
 /* ---------- 3D 세계: 장마다 자리(위치·회전)를 정하고, 카메라가 날아간다 ---------- */
 // [x, y, z, rotateX, rotateY, rotateZ] — 작품 세계는 지하 시설로 한 층씩 내려가고, 전환점에서 하늘로 솟아 태양까지
@@ -1951,11 +1966,16 @@ const FX3={
   return dt=>{tp+=dt/2.3;if(tp>1.3){tp=-.2;seen.clear()}if(tp<0||tp>1)return;const x=x0+(x1-x0)*tp;dot(x,y,70,SP.gold,.9);dot(x,y,22,SP.white,1);
    emit({x:x,y:y+rnd(-4,4),vx:-rnd(20,70),vy:rnd(-14,14),m:rnd(.5,.9),s:rnd(8,16),sp:tp<.4?SP.ember:SP.gold,a:.85});
    nd.forEach((q,k)=>{if(!seen.has(k)&&x>=q[0]-3){seen.add(k);burst(q[0],q[1],16,{v0:60,v1:170,dr:2.4,m0:.5,m1:.9,sp:k<2?SP.ember:SP.gold})}})}},
- world(s){if(hasPhoto(s))return null;const ps=$$('.flowline path',s);if(!ps.length)return null;const tr=[];let acc=0;
-  return dt=>{acc+=dt;if(acc>.2){acc=0;tr.push({p:ps[Math.floor(Math.random()*ps.length)],u:0})}const fr=fitRect();
-   for(let k=tr.length-1;k>=0;k--){const t=tr[k];t.u+=dt/1.5;const L=t.p.getTotalLength(),q=t.p.getPointAtLength(L*Math.min(1,t.u)),m=t.p.getScreenCTM();if(!m){tr.splice(k,1);continue}
-    const sv=t.p.ownerSVGElement.createSVGPoint();sv.x=q.x;sv.y=q.y;const r=sv.matrixTransform(m),xy=toStage(r.x,r.y,fr);dot(xy[0],xy[1],26,SP.gold,.95);
-    if(Math.random()<.6)emit({x:xy[0],y:xy[1],vx:rnd(-10,10),vy:rnd(-10,10),m:.5,s:9,sp:SP.gold,a:.7});if(t.u>=1){burst(xy[0],xy[1],8,{v0:30,v1:90,m0:.4,m1:.7});tr.splice(k,1)}}}},
+ /* 빛 알갱이: L사 탑 꼭대기에서 출발해 점선(에너지 선)을 그대로 따라 각 건물 꼭대기로 간다. 그림이 보인 뒤에 시작하고, 그림 밖으로는 그리지 않는다 */
+ world(s){if(hasPhoto(s))return null;const ps=$$('.flowline path',s);if(!ps.length)return null;
+  const svg=ps[0].ownerSVGElement,art=svg.parentElement,fig=art.parentElement,tr=[];let acc=0,on=false;
+  return dt=>{if(!on){if(parseFloat(getComputedStyle(fig).opacity)<.6)return;on=true}
+   acc+=dt;if(acc>.2){acc=0;tr.push({p:ps[Math.floor(Math.random()*ps.length)],u:0})}
+   const fr=fitRect(),map=svgMap(svg,fr,true),ar=art.getBoundingClientRect(),a0=toStage(ar.left,ar.top,fr),cl=[a0[0],a0[1],ar.width/K,ar.height/K],
+    fade=(x,y)=>clamp(Math.min(x-cl[0],cl[0]+cl[2]-x,y-cl[1],cl[1]+cl[3]-y)/18,0,1);
+   for(let k=tr.length-1;k>=0;k--){const t=tr[k];t.u+=dt/1.5;const L=t.p.getTotalLength(),q=t.p.getPointAtLength(L*Math.min(1,t.u)),xy=map(q.x,q.y),f=fade(xy[0],xy[1]);
+    if(f>0){dot(xy[0],xy[1],26,SP.gold,.95*f);if(Math.random()<.6)emit({x:xy[0],y:xy[1],vx:rnd(-10,10),vy:rnd(-10,10),m:.5,s:9,sp:SP.gold,a:.7,cl:cl})}
+    if(t.u>=1){if(f>.5)burst(xy[0],xy[1],8,{v0:30,v1:90,m0:.4,m1:.7,cl:cl});tr.splice(k,1)}}}},
  smoke(s){const fr=fitRect(),sv=$$('.tri .pic svg',s);if(sv.length<3)return null;const r0=rectOf(sv[0],fr),r1=rectOf(sv[1],fr),sc=r0[2]/270;
   const ch=[[69,54],[128,44],[183,58]].map(q=>svgPt(sv[0],q[0],q[1],fr)),war=svgPt(sv[1],140,76,fr),core=svgPt(sv[2],135,58,fr);let a1=0,a2=0;
   const orb=Array.from({length:16},(_,k)=>({a:k/16*6.283,r:rnd(30,64)*sc,w:rnd(.6,1.4)}));
